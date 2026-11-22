@@ -14,6 +14,53 @@ import math
 from pyparsing import line
 import poisson_test as poisson
 
+
+def local_to_global_linear_stiffness(elem_idx, global_stiffness_matrix, h, alpha, beta):
+    if elem_idx < 0 or elem_idx >= len(global_stiffness_matrix) - 1:
+        raise ValueError("Element index out of bounds.")
+    
+    elem_node_span = 2  # Each element has 2 nodes
+    
+    # TODO: Find the global node indices for the current element
+    
+    # # Alpha, Beta, h inhomogenous 
+    # TODO: Implement logic to detect array vs scalar
+    # if isinstance(alpha, np.array) is True and isinstance(beta, np.array) is True and isinstance(h, np.array) is True: 
+    #     k11 = (alpha[elem_idx] / h[elem_idx]) + (beta[elem_idx] * h[elem_idx] / 3)
+    #     k12 = (-alpha[elem_idx] / h[elem_idx]) + (beta[elem_idx] * h[elem_idx] / 6)
+    # elif alpha.ndim > 0 and beta.ndim > 0:
+    #     k11 = (alpha[elem_idx] / h) + (beta[elem_idx] * h / 3)
+    #     k12 = (-alpha[elem_idx] / h) + (beta [elem_idx]* h / 6)
+    # elif alpha.ndim > 0 and h.ndim > 0:
+    #     k11 = (alpha[elem_idx] / h[elem_idx]) + (beta * h[elem_idx] / 3)
+    #     k12 = (-alpha[elem_idx] / h[elem_idx]) + (beta * h[elem_idx] / 6)
+    # elif beta.ndim > 0 and h.ndim > 0:
+    #     k11 = (alpha / h[elem_idx]) + (beta[elem_idx] * h[elem_idx] / 3)
+    #     k12 = (-alpha / h[elem_idx]) + (beta[elem_idx] * h[elem_idx] / 6)
+    # elif alpha.ndim > 0:
+    #     k11 = (alpha[elem_idx] / h) + (beta * h / 3)
+    #     k12 = (-alpha[elem_idx] / h) + (beta * h / 6)
+    # elif beta.ndim > 0:
+    #     k11 = (alpha / h) + (beta[elem_idx] * h / 3)
+    #     k12 = (-alpha / h) + (beta[elem_idx] * h / 6)
+    # # h inhomogenous only is nonsensical, as it implies alpha/beta are constant for irregular lengths; No case needed    
+    # else:
+    k11 = (alpha / h) + (beta * h / 3)
+    k12 = (-alpha / h) + (beta * h / 6)
+    
+    # Compute local stiffness
+    k_local = np.zeros((elem_node_span,elem_node_span), dtype=complex)
+    for i in range(2):
+        k_local[i, i] = k11
+        k_local[i, 1 - i] = k12
+    
+    # TODO: Assemble local stiffness into global stiffness matrix with node indices
+    global_stiffness_matrix[elem_idx, elem_idx] += k_local[0, 0]
+    global_stiffness_matrix[elem_idx, elem_idx + 1] += k_local[0, 1]
+    global_stiffness_matrix[elem_idx + 1, elem_idx] += k_local[1, 0]
+    global_stiffness_matrix[elem_idx + 1, elem_idx + 1] += k_local[1, 1]
+
+    
 # Physical constants
 epsilon_r = 5.0
 mu_r = 1.0
@@ -44,9 +91,10 @@ beta = 0
 # for i in range(M):
 #     phi[i] = alpha + beta*(i + 1)
 
-a = np.zeros(n_nodes, dtype=complex) # Main diagonal of the tridiagonal matrix
-c = np.zeros(n_nodes - 1, dtype=complex) # Upper diagonal of the tridiagonal matrix
+global_stiffness_matrix = np.zeros((n_nodes, n_nodes), dtype=complex)
 b = np.zeros(n_nodes, dtype=complex) # Right-hand side vector
+# a = np.zeros(n_nodes, dtype=complex) # Main diagonal of the tridiagonal matrix
+# c = np.zeros(n_nodes - 1, dtype=complex) # Upper diagonal of the tridiagonal matrix
 
 # Assemble Forcing Function Coefficients
 forcing_func = np.zeros(n_nodes, dtype=complex)
@@ -56,44 +104,45 @@ for i in range(n_nodes):
 
 
 # Prepare the system of equations
-k11 = (alpha / h) + (beta * h / 3)
-k12 = (-alpha / h) + (beta * h / 6)
-print(f"k11: {k11}, k12: {k12}")
+# k11 = (alpha / h) + (beta * h / 3)
+# k12 = (-alpha / h) + (beta * h / 6)
+# print(f"k11: {k11}, k12: {k12}")
 for i in range(n_elements):
     
-    a[i] += k11
-    a[i + 1] += k11
-    c[i] = k12
+    local_to_global_linear_stiffness(i, global_stiffness_matrix, h, alpha, beta)
+    # a[i] += k11
+    # a[i + 1] += k11
+    # c[i] = k12
     
     if (i % 10 == 0):  # Print every 10th element
-        print(f"Element {i}: a[{i}]={a[i]}, a[{i+1}]={a[i+1]}, c[{i}]={c[i]}")
+        print(f"Element {i}: a[{i}]={global_stiffness_matrix[i, i]}, a[{i+1}]={global_stiffness_matrix[i+1, i+1]}, c[{i}]={global_stiffness_matrix[i, i+1]}")
+        # print(f"Element {i}: a[{i}]={a[i]}, a[{i+1}]={a[i+1]}, c[{i}]={c[i]}")
     
     b[i] += forcing_func[i] * (h / 2)
     b[i + 1] += forcing_func[i] * (h / 2)
 
-c[-1] = k12
+# c[-1] = k12
 
 
 
 # Apply Boundry Conditions
 if bc == 1:
-    # Left boundary (node 0)
-    a[0] = 1.0
+    # Derchlet boundary condition
     b[0] = p
-    b[1] -= c[0] * p
-    c[0] = 0.0
+    b[1] -= global_stiffness_matrix[0,1] * p
     
-
-    # Right boundary (node M)
-    # a[-1] = 1.0
-    # b[-1] = q
+    global_stiffness_matrix[0, 0] = 1.0
+    for i in range(1, n_nodes):
+        global_stiffness_matrix[0, i] = 0.0
+        global_stiffness_matrix[i, 0] = 0.0
+    
 
 # elif bc == 2:
 #     # Apply Neumann boundary condition
 #     pass 
 # elif bc == 3:
 #     # Apply Robin (3rd Kind) boundary condition
-    # a[-1] += gamma
+    # global_stiffness_matrix[-1, -1] += gamma
     # b[-1] += q
     
 # # Check coefficient arrays
@@ -111,21 +160,21 @@ if bc == 1:
 # Find the modified coefficients for the tridiagonal system
 final_phi = np.zeros(n_nodes, dtype=complex)
 for i in range(1, n_nodes):
-    a[i] = a[i] - ( c[i-1]**2 / a[i-1] )
-    b[i] = b[i] - ((c[i-1] * b[i-1]) / a[i-1])
-    print(f"coefficients; i={i}: a[i]={a[i]}, b[i]={b[i]}")
+    global_stiffness_matrix[i,i] =  global_stiffness_matrix[i,i] - (global_stiffness_matrix[i-1,i]**2 / global_stiffness_matrix[i-1,i-1] )
+    b[i] = b[i] - ((global_stiffness_matrix[i-1,i] * b[i-1]) /  global_stiffness_matrix[i-1,i-1])
+    print(f"coefficients; i={i}: global_stiffness={global_stiffness_matrix[i,i]}, b[i]={b[i]}")
 
 # Backwards Gaussian Elimination
-final_phi[-1] = b[-1] / a[-1]
+final_phi[-1] = b[-1] / global_stiffness_matrix[-1,-1]
 for i in range(n_nodes-2, 0, -1):
-    final_phi[i] = (b[i] - c[i] * final_phi[i+1]) / a[i]
+    final_phi[i] = (b[i] - global_stiffness_matrix[i,i+1] * final_phi[i+1]) / global_stiffness_matrix[i,i]
 
-# final_phi = np.linalg.solve(np.diag(a) + np.diag(c, 1) + np.diag(c, -1), b)
+final_phi = np.linalg.solve(global_stiffness_matrix, b)
 
 # Check coefficients and phi
 for i in range(n_nodes):
     if i < n_nodes - 1: 
-        print(f"K[{i}]: {a[i]:.2f}, c[{i}]: {c[i]:.2f}, b[{i}]: {b[i]:.2f}")
+        print(f"K[{i},{i}]: {global_stiffness_matrix[i,i]:.2f}, K[{i},{i+1}]: {global_stiffness_matrix[i,i+1]:.2f}, b[{i}]: {b[i]:.2f}")
     print(f"Phi at node {i}: {final_phi[i]:.2f}")
 
 # Model the exact solution for comparison and interpolate final_phi for graphing
@@ -176,14 +225,14 @@ plt.title('Residual Error per Element')
 plt.grid(True)
 plt.show()
 
-# Error vs h decreasing in log scale
-h_decreasing = np.linspace(L, 0, n_exact_phi_resolution)
-plt.figure(figsize=(10, 5))
-plt.plot(h_decreasing, error_till_e, 'm-', linewidth=1.5)
-plt.yscale('log')
-plt.gca().invert_xaxis()
-plt.xlabel('Domain Length (decreasing)')
-plt.ylabel('Error')
-plt.title('Residual Error vs Domain Length (decreasing)')
-plt.grid(True)
-plt.show()
+# # TODO: Error vs h decreasing in log scale
+# h_decreasing = np.linspace(L, 0, n_exact_phi_resolution)
+# plt.figure(figsize=(10, 5))
+# plt.plot(h_decreasing, error_till_e, 'm-', linewidth=1.5)
+# plt.yscale('log')
+# plt.gca().invert_xaxis()
+# plt.xlabel('Domain Length (decreasing)')
+# plt.ylabel('Error')
+# plt.title('Residual Error vs Domain Length (decreasing)')
+# plt.grid(True)
+# plt.show()
