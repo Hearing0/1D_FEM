@@ -15,20 +15,22 @@ from pyparsing import line
 import poisson_test as poisson
 
 
-def local_to_global_linear_stiffness(elem_idx, global_stiffness_matrix, h, alpha, beta, forcing_func):
+def local_to_global_linear_stiffness(elem_idx, elem_node_span, global_stiffness_matrix, h, alpha, beta, forcing_func):
     if elem_idx < 0 or elem_idx >= len(global_stiffness_matrix) - 1:
-        raise ValueError("Element index out of bounds.")
-    
-    elem_node_span = 2  
+        raise ValueError("Element index out of bounds.") 
     
     # TODO: Define Basis Function (linear, poly, ...)  
-    shape_function_1 = np.poly1d([0, (-1 / h), 1 / h])
-    shape_function_2 = np.poly1d([0, (1 / h), 0])
+    if elem_node_span == 2:
+        # Linear Approximation Functions
+        shape_function_1 = np.poly1d([0, (-1 / h), 1 / h])
+        shape_function_2 = np.poly1d([0, (1 / h), 0])
     
     # TODO: Proper Indexing of shape function and material properties
     k11 = (alpha[elem_idx] / h) + (beta[elem_idx] * h / 3)
     k12 = (-alpha[elem_idx] / h) + (beta[elem_idx + 1] * h / 6)
-    # k12 = alpha * shape_function.deriv()(1) * (-shape_function.deriv()(0)) * h + beta[elem_idx] * shape_function(1) * forcing_func[elem_idx + 1]
+    # shape_function_1.deriv()
+    # k11 = (alpha * (shape_function_1**2)).polyint(0) + beta * (shape_function_1(1) ** 2) * forcing_func[elem_idx + 1]
+    # k12 = (alpha * shape_function_1 * shape_function_2).deriv(0) + beta * (shape_function_1(1) * shape_function_2(1)) * forcing_func[elem_idx + 1]
     
     # Print shape function derivitive values for debugging
     # print(f"Element {elem_idx}: shape_function_1.deriv()(0)={shape_function_1.deriv()(0)}, shape_function_1.deriv()(1)={shape_function_1.deriv()(1)}")
@@ -38,7 +40,7 @@ def local_to_global_linear_stiffness(elem_idx, global_stiffness_matrix, h, alpha
     k_local = np.zeros((elem_node_span,elem_node_span), dtype=complex)
     # alpha_local = alpha[elem_idx:elem_idx + elem_node_span]
     # beta_local = beta[elem_idx:elem_idx + elem_node_span]
-    for i in range(2):
+    for i in range(elem_node_span):
         # for j in range(2):
         #     # Integrate Kij
         #     kij = np.trapezoid(alpha[(elem_idx):(elem_idx + elem_node_span)] * shape_function_1.deriv()(i) * (shape_function_2.deriv()(j)), x = [0, 1], dx = .1)
@@ -82,6 +84,7 @@ p = 0    # Starting value: phi(0) = p
 q = 0    # Ending Flux: alpha * phi' + gamma * phi = q @ L
 gamma = 0
 
+# TODO: Change n_nodes to n_elem for alpha and beta arrays
 alpha = np.zeros(n_nodes, dtype=complex)
 beta = np.zeros(n_nodes, dtype=complex)
 
@@ -103,13 +106,13 @@ def fem_1d(n_elements, h, n_nodes, bc, p, alpha, beta, forcing_func):
 
     # Prepare the system of equations
     for i in range(n_elements):
-        local_to_global_linear_stiffness(i, global_stiffness_matrix, h, alpha, beta, forcing_func)
+        local_to_global_linear_stiffness(i, 2, global_stiffness_matrix, h, alpha, beta, forcing_func)
     
         # if (i % 10 == 0):  # Print every 10th element
         #     print(f"Element {i}: a[{i}]={global_stiffness_matrix[i, i]}, a[{i+1}]={global_stiffness_matrix[i+1, i+1]}, c[{i}]={global_stiffness_matrix[i, i+1]}")
         # print(f"Element {i}: a[{i}]={a[i]}, a[{i+1}]={a[i+1]}, c[{i}]={c[i]}")
     
-        
+        # TODO: Local to global b as well 
         b[i] += forcing_func[i] * (h / 2)
         b[i + 1] += forcing_func[i] * (h / 2)
 
@@ -118,7 +121,8 @@ def fem_1d(n_elements, h, n_nodes, bc, p, alpha, beta, forcing_func):
     if bc == 1:
         # Derchlet boundary condition
         b[0] = p
-        b[1] -= global_stiffness_matrix[0,1] * p
+        for i in range(1, n_nodes):
+            b[i] -= global_stiffness_matrix[i ,0] * p
     
         global_stiffness_matrix[0, 0] = 1.0
         for i in range(1, n_nodes):
@@ -178,6 +182,8 @@ exact_phi = np.zeros(n_exact_phi_resolution, dtype=complex)
 for i in range(n_exact_phi_resolution):
     x = i * h / (n_exact_phi_resolution / n_elements)
     exact_phi[i] = x + (-1/2) * x**2
+
+
 resized_final_phi = np.interp(
     np.linspace(0, len(final_phi) - 1, n_exact_phi_resolution),
     np.arange(len(final_phi)),
@@ -185,14 +191,12 @@ resized_final_phi = np.interp(
 )
 
 # Calc Residual, Avg Error, and Error till element
-residual = np.abs(exact_phi - resized_final_phi) / np.abs(exact_phi)
+# error_till_e = np.zeros(n_exact_phi_resolution, dtype=float)
+
+residual = np.zeros(n_exact_phi_resolution, dtype=float)
+if exact_phi[0] != 0: residual[0] = np.abs(exact_phi[0] - resized_final_phi[0]) / np.abs(exact_phi[0])
+residual[1:] = np.abs(exact_phi[1:] - resized_final_phi[1:]) / np.abs(exact_phi[1:])
 residual = np.nan_to_num(residual)
-error_till_e = np.zeros(n_exact_phi_resolution, dtype=float)
-# print(f"Sum of residuals: {residual}")
-for i in range(n_exact_phi_resolution):
-    # print(f"Residual at element {i}: {residual[i]:.6f}")
-    error_till_e[i] = np.sum(residual[:(i+1)]) / n_nodes
-    # print(f"Error till element {i}: {error_till_e[i]:.6f}")
 error = np.sum(residual) / n_nodes
 print(f"Average Error: {error:.6f}")
 
@@ -205,28 +209,47 @@ plt.figure(figsize=(10, 5))
 plt.plot(x, np.abs(resized_final_phi), 'b-', linewidth=1.5)
 plt.plot(x, np.abs(exact_phi), 'g--', linewidth=1.5)
 plt.legend(['FEM Solution', 'Exact Solution'])
-plt.xlabel('Domain Length (element * e_length)')
-plt.ylabel('Output')
-plt.title('1D FEM Solution vs Exact Solution: -1/2*x^2 + x')
+plt.xlabel('x [Meters]')
+plt.ylabel('Phi(x) = -1/2*x^2 + x')
+plt.title('1D FEM vs Exact Solution')
 plt.grid(True)
 plt.show()
 
-# Error vs Element
-e = np.linspace(0, n_exact_phi_resolution, n_exact_phi_resolution)
+# Domain length vs Residual
+domain_space = np.linspace(0, L, n_exact_phi_resolution)
 plt.figure(figsize=(10, 5))
-plt.plot(e, error_till_e, 'r-', linewidth=1.5)
-plt.xlabel('Element')
+plt.plot(domain_space, residual, 'r-', linewidth=1.5)
+plt.xlabel('# of Elements')
 plt.ylabel('Error')
-plt.title('Residual Error per Element')
+plt.yscale('log')
+plt.title('Number of Elements vs Residual Error')
 plt.grid(True)
 plt.show()
+# TODO: Add latex package
+# Use LaTeX for plot labels and titles
+# TODO: Increase Legend size
+# TODO: Store residuals of each iteration and plot together
+# TODO: 
+
+# h_decreasing_space = np.linspace(h, h*element_space, elemErr_plot_h_iter)
+# plt.figure(figsize=(10, 5))
+# plt.plot(h_decreasing_space, error, 'm-', linewidth=1.5)
+# plt.yscale('log')
+# # plt.gca().invert_xaxis()
+# plt.xlabel('Domain Length (decreasing)')
+# plt.ylabel('Error')
+# plt.title('Domain Length (decreasing) vs Residual Error')
+# plt.grid(True)
+# plt.show()
+
+# exit(0)
 
 # TODO: Error vs h decreasing in log scale
-elemErr_plot_h_res = 100
-elemErr_plot_h_num = 25
-error = np.zeros(elemErr_plot_h_num, dtype=float)
-for i in range(1, elemErr_plot_h_num + 1):
-    print(f"Running FEM for {i * elemErr_plot_h_res} elements...")
+elemErr_plot_h_res = 10
+elemErr_plot_h_iter = 50
+error = np.zeros(elemErr_plot_h_iter, dtype=float)
+for i in range(1, elemErr_plot_h_iter + 1):
+    if (i//1000) == 0:print(f"Running FEM for {i * elemErr_plot_h_res} elements...")
     n_elements = i * elemErr_plot_h_res
     h = L / (n_elements)
     n_nodes = n_elements + 1
@@ -238,6 +261,8 @@ for i in range(1, elemErr_plot_h_num + 1):
     
     
     global_stiffness_matrix, b, final_phi = fem_1d(n_elements, h, n_nodes, bc, p, alpha, beta, forcing_func)
+    if i == 1:
+        print(f"final phi: {final_phi}")
     
     # # Check coefficients and phi
     # for i in range(n_nodes):
@@ -251,8 +276,8 @@ for i in range(1, elemErr_plot_h_num + 1):
     exact_phi = np.zeros(n_nodes, dtype=complex)
     for k in range(n_nodes):
         x = k * h
-        exact_phi[i] = x + (-1/2) * x**2
-    resized_final_phi = final_phi
+        exact_phi[k] = x + (-1/2) * x**2
+    # resized_final_phi = final_phi
     # np.interp(
     #     np.linspace(0, len(final_phi) - 1, elemErr_plot_h_res),
     #     np.arange(len(final_phi)),
@@ -261,25 +286,47 @@ for i in range(1, elemErr_plot_h_num + 1):
 
     # Calc Residual, Avg Error, and Error till element
     residual = np.zeros(n_nodes, dtype=float)
-    residual[1:] = np.abs(exact_phi[1:] - resized_final_phi[1:]) / np.abs(exact_phi[1:])
+    if exact_phi[0] != 0: residual[0] = np.abs(exact_phi[0] - final_phi[0]) / np.abs(exact_phi[0])
+    residual[1:] = np.abs(exact_phi[1:] - final_phi[1:]) / np.abs(exact_phi[1:])
     residual = np.nan_to_num(residual)
-    error_till_e = np.zeros(n_nodes, dtype=float)
+    # error_till_e = np.zeros(n_nodes, dtype=float)
     # print(f"Sum of residuals: {residual}")
-    for k in range(n_nodes):
-        error_till_e[i] = np.sum(residual) / n_nodes
-        if k ==  10 or k == 100 or k == 1000 or k == n_nodes - 1:
-            print(f"Residual at element {k}: {residual[k]:.6f}")
-            print(f"Error till element {k}: {error_till_e[k]:.6f}")
+    # for k in range(n_nodes):
+        # error_till_e[i] = np.sum(residual) / n_nodes
+    # if k ==  10 or k == 100 or k == 1000 or k == n_nodes - 1:
+    #     print(f"Residual at element {k}: {residual[k]:.6f}")
+    #     print(f"Error till element {k}: {error_till_e[k]:.6f}")
     error[i-1] = np.sum(residual) / n_nodes
-    print(f"Average Error: {error[i-1]:.6f}")
+    # print(f"Average Error[{i-1}]: {error[i-1]:.6f}")
+    
+    # if (i== 10):
+    print(f"Average Error[{i-1}]: {error[i-1]:.12f}")
+        
+        # for k in range(n_nodes):
+        #     print(f"Node {k}: {final_phi[k]:.6f}")
+        #     print(f"Exact Phi at node {k}: {exact_phi[k]:.6f}")
+        #     print(f"Residual at element {k}: {residual[k]:.6f}")
+            # print(f"Error till element {k}: {error_till_e[k]:.6f}")
 
-h_decreasing = np.linspace(L, 0, elemErr_plot_h_num)
+
+# Error vs Element
+domain_space = np.linspace(0, elemErr_plot_h_iter * elemErr_plot_h_res, elemErr_plot_h_iter)
 plt.figure(figsize=(10, 5))
-plt.plot(h_decreasing, error, 'm-', linewidth=1.5)
+plt.plot(domain_space, error, 'r-', linewidth=1.5)
+plt.xlabel('# of Elements')
+plt.ylabel('Error')
 plt.yscale('log')
-plt.gca().invert_xaxis()
+plt.title('Number of Elements vs Residual Error')
+plt.grid(True)
+plt.show()
+
+h_decreasing_space = np.linspace(L/elemErr_plot_h_res, L/(elemErr_plot_h_iter * elemErr_plot_h_res), elemErr_plot_h_iter)
+plt.figure(figsize=(10, 5))
+plt.plot(h_decreasing_space, error, 'm-', linewidth=1.5)
+plt.yscale('log')
+# plt.gca().invert_xaxis()
 plt.xlabel('Domain Length (decreasing)')
 plt.ylabel('Error')
-plt.title('Residual Error vs Domain Length (decreasing)')
+plt.title('Domain Length (decreasing) vs Residual Error')
 plt.grid(True)
 plt.show()
