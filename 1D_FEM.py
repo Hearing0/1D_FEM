@@ -165,7 +165,7 @@ def fem_1d(n_elements, h, n_nodes, bc, p, alpha, beta, forcing_func):
         final_phi[i] = (b[i] - global_stiffness_matrix[i,i+1] * final_phi[i+1]) / global_stiffness_matrix[i,i]
 
     # final_phi = np.linalg.solve(global_stiffness_matrix, b)
-    return global_stiffness_matrix,b,final_phi
+    return global_stiffness_matrix,b,final_phi,
     
     #FEM End
 
@@ -208,7 +208,6 @@ print(f"Average Error: {error:.6f}")
 # Add equation near plotted line
 x = np.linspace(0, L, n_exact_phi_resolution) 
 fig, ax = plt.subplots(figsize=(10, 5), tight_layout=True)
-# plt.figure(figsize=(10, 5))
 plt.plot(x, np.abs(resized_final_phi), 'b-', linewidth=1.5)
 plt.plot(x, np.abs(exact_phi), 'r--', linewidth=1.5)
 ax.set_yticks([0, 0.25, 0.5])
@@ -223,25 +222,24 @@ plt.title(r'\textbf{1D FEM vs Exact Solution}', fontsize = 28)
 plt.grid(True)
 plt.show()
 
-# Domain vs Residual
-domain_space = np.linspace(0, L, n_exact_phi_resolution)
-plt.figure(figsize=(10, 5))
-plt.plot(domain_space, residual, 'r-', linewidth=1.5)
-plt.xlabel(r'\textbf{x}', fontsize=20, labelpad=10)
-# ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
-# ax.set_xticklabels([r"\bf{0}", r"\bf{.25}", r"\bf{.5}", r"\bf{.75}", r"\bf{1}"], color="k", size=20)
-plt.ylabel(r'\textbf{Error}', fontsize=20, rotation=90, labelpad=10)
-plt.yscale('log')
-# ax.set_yticks([10**-3, 10*-2, 10*-1, 10**0])
-# ax.set_yticklabels([r"\bf{10^-3}", r"\bf{10^-2}",0,  r"\bf{10^-1}", r"\bf{10^0}"], color="k", size=20)
-plt.title(r'\textbf{Residual Error}', fontsize=28)
-plt.grid(True)
-plt.show()
-# TODO: Add latex package
-# Use LaTeX for plot labels and titles
-# TODO: Increase Legend size
-# TODO: Store residuals of each iteration and plot together
-# TODO: 
+# # Domain vs Residual
+# domain_space = np.linspace(0, L, n_exact_phi_resolution)
+# plt.figure(figsize=(10, 5))
+# plt.plot(domain_space, residual, 'r-', linewidth=1.5)
+# plt.xlabel(r'\textbf{x}', fontsize=20, labelpad=10)
+# # ax.set_xticks([0, 0.25, 0.5, 0.75, 1])
+# # ax.set_xticklabels([r"\bf{0}", r"\bf{.25}", r"\bf{.5}", r"\bf{.75}", r"\bf{1}"], color="k", size=20)
+# plt.ylabel(r'\textbf{Residual}', fontsize=20, rotation=90, labelpad=10)
+# plt.yscale('log')
+# # ax.set_yticks([10**-3, 10*-2, 10*-1, 10**0])
+# # ax.set_yticklabels([r"\bf{10^-3}", r"\bf{10^-2}",0,  r"\bf{10^-1}", r"\bf{10^0}"], color="k", size=20)
+# plt.title(r'\textbf{Relative Residual Error}', fontsize=28)
+# plt.grid(True)
+# plt.show()
+# TODO: Increase size of tick labels (tick params doesn't work; xticklabels doesn't work)
+# TODO: Store residuals of first 3 iterations and plot together
+# TODO: Overlay FEM solutions for different element counts
+# TODO: Define residual as relative to ...
 
 # h_decreasing_space = np.linspace(h, h*element_space, elemErr_plot_h_iter)
 # plt.figure(figsize=(10, 5))
@@ -260,8 +258,10 @@ plt.show()
 elemErr_plot_h_res = 10
 elemErr_plot_h_iter = 50
 error = np.zeros(elemErr_plot_h_iter, dtype=float)
+residual_plot = []
 n_exact_phi_resolution *= elemErr_plot_h_res
 exact_phi = np.zeros(n_exact_phi_resolution, dtype=complex)
+residual_plot_index = 0
 for i in range(n_exact_phi_resolution):
     x = i * h / (n_exact_phi_resolution / n_elements)
     exact_phi[i] = x + (-1/2) * x**2
@@ -276,30 +276,11 @@ for i in range(1, elemErr_plot_h_iter + 1):
     forcing_func = np.ones(n_nodes, dtype=complex)
     final_phi = np.zeros(n_nodes, dtype=complex)
     
-    
     global_stiffness_matrix, b, final_phi = fem_1d(n_elements, h, n_nodes, bc, p, alpha, beta, forcing_func)
+        
+    
     if i == 1:
         print(f"final phi: {final_phi}")
-    
-    # # Check coefficients and phi
-    # for i in range(n_nodes):
-        # if i < n_nodes - 1: 
-        #     print(f"K[{i},{i}]: {global_stiffness_matrix[i,i]:.2f}, K[{i},{i+1}]: {global_stiffness_matrix[i,i+1]:.2f}, b[{i}]: {b[i]:.2f}")
-        # print(f"Phi at node {i}: {final_phi[i]:.2f}")
-    
-    
-
-    # Model the exact solution for comparison and interpolate final_phi for graphing
-    # exact_phi = np.zeros(n_nodes, dtype=complex)
-    # for k in range(n_nodes):
-    #     x = k * h
-    #     exact_phi[k] = x + (-1/2) * x**2
-    # resized_final_phi = final_phi
-    # np.interp(
-    #     np.linspace(0, len(final_phi) - 1, elemErr_plot_h_res),
-    #     np.arange(len(final_phi)),
-    #     final_phi,
-    # )
     
     # Resize Phi for Residual and Error Calc
     resized_final_phi = np.interp(
@@ -316,6 +297,11 @@ for i in range(1, elemErr_plot_h_iter + 1):
     error[i-1] = np.sum(residual) / n_nodes
     if (i % 5 == 0):
         print(f"Average Error[{i-1}]: {error[i-1]:.12f}")
+        
+    if i == 1 or i == 10 or i == 25:
+        residual_plot.append(residual)
+        residual_plot_index += 1
+        
     # error_till_e = np.zeros(n_nodes, dtype=float)
     # print(f"Sum of residuals: {residual}")
     # for k in range(n_nodes):
@@ -332,31 +318,55 @@ for i in range(1, elemErr_plot_h_iter + 1):
         #     print(f"Exact Phi at node {k}: {exact_phi[k]:.6f}")
         #     print(f"Residual at element {k}: {residual[k]:.6f}")
             # print(f"Error till element {k}: {error_till_e[k]:.6f}")
-
+            
 
 # Error vs Element
-domain_space = np.linspace(elemErr_plot_h_res, elemErr_plot_h_iter * elemErr_plot_h_res, elemErr_plot_h_iter)
+# domain_space = np.linspace(elemErr_plot_h_res, elemErr_plot_h_iter * elemErr_plot_h_res, elemErr_plot_h_iter)
+# plt.figure(figsize=(10, 5))
+# plt.plot(domain_space, error, 'r-', linewidth=1.5)
+# plt.xlabel(r'\textbf{Number of Elements}', fontsize=20)
+# ax.set_xlim([elemErr_plot_h_res, elemErr_plot_h_iter * elemErr_plot_h_res])
+# # ax.set_xticks([10*elemErr_plot_h_res, 20*elemErr_plot_h_res, 30*elemErr_plot_h_res, 40*elemErr_plot_h_res, 50*elemErr_plot_h_res])
+# # ax.set_xticklabels([ r"\bf{100}", r"\bf{200}", r"\bf{300}", r"\bf{400}", r"\bf{500}"], color="k", size=20)
+# plt.yscale('log')
+# plt.ylabel(r'\textbf{Error}', fontsize=20, rotation=90, labelpad=10)
+# # ax.set_yticks([10**-3, 10*-2, 10*-1, 10**0])
+# # ax.set_yticklabels([r"\bf{10^-3}", r"\bf{10^-2}", r"\bf{10^-1}", r"\bf{10^0}"], color="k", size=20)
+# plt.title(r'\textbf{Number of Elements vs Residual Error}', fontsize=28)
+# plt.grid(True)
+# plt.show()
+
+# Domain vs Residual
+residual_plot = np.asarray(residual_plot)
+domain_space = np.linspace(0, L, n_exact_phi_resolution)
 plt.figure(figsize=(10, 5))
-plt.plot(domain_space, error, 'r-', linewidth=1.5)
-plt.xlabel(r'\textbf{Number of Elements}', fontsize=20)
-ax.set_xlim([elemErr_plot_h_res, elemErr_plot_h_iter * elemErr_plot_h_res])
-# ax.set_xticks([10*elemErr_plot_h_res, 20*elemErr_plot_h_res, 30*elemErr_plot_h_res, 40*elemErr_plot_h_res, 50*elemErr_plot_h_res])
-# ax.set_xticklabels([ r"\bf{100}", r"\bf{200}", r"\bf{300}", r"\bf{400}", r"\bf{500}"], color="k", size=20)
+plt.plot(domain_space, residual_plot[0], 'r-', linewidth=1.5, )
+plt.plot(domain_space, residual_plot[1], 'g-', linewidth=1.5, )
+plt.plot(domain_space, residual_plot[2], 'b-', linewidth=1.5, )
+plt.xlabel(r'\textbf{Domain Space}', fontsize=20, labelpad=10)
+plt.legend(['10 elements', '100 elements', '2500 elements'], shadow = True, handlelength=2, fontsize=18)
+ax.set_xticks([0, 0.25, 0.5, 0.75, 1], labels=[r"\bf{0}", r"\bf{.25}", r"\bf{.5}", r"\bf{.75}", r"\bf{1}"], fontsize = 18)
+plt.ylabel(r'\textbf{Relative Residual Error}', fontsize=20, rotation=90, labelpad=10)
 plt.yscale('log')
-plt.ylabel(r'\textbf{Error}', fontsize=20, rotation=90, labelpad=10)
-# ax.set_yticks([10**-3, 10*-2, 10*-1, 10**0])
-# ax.set_yticklabels([r"\bf{10^-3}", r"\bf{10^-2}", r"\bf{10^-1}", r"\bf{10^0}"], color="k", size=20)
-plt.title(r'\textbf{Number of Elements vs Residual Error}', fontsize=28)
+ax.set_yticks([10**-3, 10**-2, 10**-1, 10**0], labels=[r"\bf{10^-3}", r"\bf{10^-2}", r"\bf{10^-1}", r"\bf{10^0}"], fontsize = 18)
+plt.title(r'\textbf{Residual Error relative to the Exact Solution}', fontsize=28)
 plt.grid(True)
 plt.show()
+# TODO: Increase size of tick labels (tick params doesn't work; xticklabels doesn't work)
+# TODO: Store residuals of first 3 iterations and plot together
+# TODO: Overlay FEM solutions for different element counts
+# TODO: Define residual as relative to ...
 
+# Mesh Resolution vs Relative Error
 h_decreasing_space = np.linspace(L/elemErr_plot_h_res, L/(elemErr_plot_h_iter * elemErr_plot_h_res), elemErr_plot_h_iter)
 plt.figure(figsize=(10, 5))
 plt.plot(h_decreasing_space, error, 'm-', linewidth=1.5)
 plt.yscale('log')
 plt.gca().invert_xaxis()
 plt.xlabel(r'\textbf{Mesh Resolution}', fontsize=20)
-plt.ylabel(r'\textbf{Error}', fontsize=20, rotation=90, labelpad=10)
-plt.title(r'\textbf{Mesh Resolution vs Residual Error}', fontsize=28)
+plt.xticks(fontsize=18)
+plt.yticks(fontsize=18)
+plt.ylabel(r'\textbf{Relative Residual Error}', fontsize=20, rotation=90, labelpad=10)
+plt.title(r'\textbf{Relative Residual Error across Mesh Resolutions}', fontsize=28)
 plt.grid(True)
 plt.show()
